@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>唱K點歌</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #14181D; color: #FFFFFF; }
+  body {
+    font-family: -apple-system, "PingFang TC", "PingFang HK", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    font-size: 18px;
+    line-height: 1.45;
+    padding: 12px 12px 40px 12px;
+    -webkit-text-size-adjust: 100%;
+  }
+  h1 { font-size: 26px; font-weight: 700; text-align: center; padding: 10px 0 14px 0; }
+  .panel { background: #1D232A; border-radius: 10px; padding: 12px; }
+  .message {
+    background: #1D232A; border-radius: 10px; padding: 24px 16px;
+    text-align: center; font-size: 20px; line-height: 1.6;
+  }
+  .hidden { display: none !important; }
+
+  /* Controls bar */
+  #controls { margin-bottom: 12px; }
+  #controls .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  #controls .row:last-child { margin-bottom: 0; }
+  .ctl-btn {
+    flex: 1 1 0; min-width: 70px; min-height: 48px;
+    background: #1D232A; color: #FFFFFF; border: 1px solid #3A434E; border-radius: 8px;
+    font-size: 17px; padding: 10px 4px; cursor: pointer; text-align: center;
+  }
+  .ctl-btn:active { background: #C62828; border-color: #C62828; }
+  #modeBtn { background: #C62828; border-color: #C62828; font-weight: 700; }
+
+  /* Search */
+  #searchWrap { margin-bottom: 14px; }
+  #searchInput {
+    width: 100%; min-height: 48px; font-size: 19px;
+    background: #1D232A; color: #FFFFFF; border: 1px solid #3A434E; border-radius: 8px;
+    padding: 10px 12px; outline: none;
+  }
+  #searchInput:focus { border-color: #C62828; }
+
+  /* Groups and songs */
+  .group-header {
+    font-size: 22px; font-weight: 700; padding: 16px 4px 8px 4px; color: #FFFFFF;
+  }
+  .song-row {
+    display: flex; align-items: center; gap: 10px;
+    background: #1D232A; border-radius: 10px; padding: 8px; margin-bottom: 8px;
+  }
+  .song-cover { width: 54px; height: 54px; object-fit: cover; border-radius: 6px; flex: 0 0 auto; background: #14181D; }
+  .song-name { flex: 1 1 auto; font-size: 19px; word-break: break-word; }
+  .request-btn {
+    flex: 0 0 auto; min-width: 76px; min-height: 48px;
+    background: #C62828; color: #FFFFFF; border: none; border-radius: 8px;
+    font-size: 18px; font-weight: 700; padding: 10px 14px; cursor: pointer;
+  }
+  .request-btn:active { opacity: 0.75; }
+
+  .big-btn {
+    display: block; width: 100%; min-height: 52px; margin-top: 16px;
+    background: #C62828; color: #FFFFFF; border: none; border-radius: 8px;
+    font-size: 19px; font-weight: 700; padding: 12px; cursor: pointer;
+  }
+
+  /* Toast */
+  #toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+    max-width: 88%; background: #C62828; color: #FFFFFF;
+    font-size: 18px; font-weight: 700; text-align: center;
+    padding: 12px 20px; border-radius: 24px; box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+    z-index: 99; word-break: break-word;
+  }
+  #toast.error { background: #1D232A; border: 1px solid #C62828; }
+</style>
+</head>
+<body>
+<h1>唱K點歌</h1>
+
+<div id="errorBox" class="message hidden"></div>
+
+<div id="main" class="hidden">
+  <div id="controls">
+    <div class="row">
+      <button type="button" class="ctl-btn" id="playBtn">播放</button>
+      <button type="button" class="ctl-btn" id="pauseBtn">暫停</button>
+      <button type="button" class="ctl-btn" id="nextBtn">下一首</button>
+    </div>
+    <div class="row">
+      <button type="button" class="ctl-btn" id="volDownBtn">音量－</button>
+      <button type="button" class="ctl-btn" id="volUpBtn">音量＋</button>
+    </div>
+    <div class="row">
+      <button type="button" class="ctl-btn" id="keyDownBtn">Key－</button>
+      <button type="button" class="ctl-btn" id="keyUpBtn">Key＋</button>
+      <button type="button" class="ctl-btn" id="modeBtn">伴唱</button>
+    </div>
+  </div>
+
+  <div id="searchWrap">
+    <input type="search" id="searchInput" placeholder="搜尋歌曲…" autocomplete="off">
+  </div>
+
+  <div id="statusBox" class="message hidden"></div>
+  <div id="songList"></div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- Query params ----------
+  function getParam(name) {
+    var query = window.location.search || "";
+    if (query.charAt(0) === "?") query = query.substring(1);
+    var parts = query.split("&");
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i]) continue;
+      var eq = parts[i].indexOf("=");
+      var key = eq >= 0 ? parts[i].substring(0, eq) : parts[i];
+      var val = eq >= 0 ? parts[i].substring(eq + 1) : "";
+      if (decodeURIComponent(key.replace(/\+/g, " ")) === name) {
+        try { return decodeURIComponent(val.replace(/\+/g, " ")); }
+        catch (e) { return val; }
+      }
+    }
+    return null;
+  }
+
+  var room = getParam("room");
+  var pin = getParam("pin");
+  var listUrl = getParam("list");
+
+  var errorBox = document.getElementById("errorBox");
+  var mainBox = document.getElementById("main");
+  var statusBox = document.getElementById("statusBox");
+  var songList = document.getElementById("songList");
+  var searchInput = document.getElementById("searchInput");
+  var toast = document.getElementById("toast");
+
+  function showError(html) {
+    errorBox.innerHTML = html;
+    errorBox.className = "message";
+    mainBox.className = "hidden";
+  }
+
+  if (!room || !pin || !listUrl) {
+    showError("未有房間資料<br>請重新掃電視上面個 QR code");
+    return;
+  }
+
+  var ntfyUrl = "https://ntfy.sh/" + room;
+  mainBox.className = "";
+
+  // ---------- Toast ----------
+  var toastTimer = null;
+  function showToast(text, isError) {
+    toast.textContent = text;
+    toast.className = isError ? "error" : "";
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.className = "hidden"; }, 2600);
+  }
+
+  // ---------- HTTP helpers: fetch with XMLHttpRequest fallback ----------
+  function httpGetText(url, onOk, onFail) {
+    if (window.fetch) {
+      fetch(url, { method: "GET", cache: "no-store" }).then(function (resp) {
+        if (!resp.ok) { onFail(); return; }
+        return resp.text();
+      }).then(function (text) {
+        if (typeof text === "string") onOk(text);
+      }).catch(function () { onFail(); });
+    } else {
+      var xhr = new XMLHttpRequest();
+      xhr.open("GET", url, true);
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState !== 4) return;
+        if (xhr.status >= 200 && xhr.status < 300) onOk(xhr.responseText);
+        else onFail();
+      };
+      xhr.onerror = function () { onFail(); };
+      xhr.send(null);
+    }
+  }
+
+  function httpPostText(url, body, onOk, onFail) {
+    if (window.fetch) {
+      fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+        body: body
+      }).then(function (resp) {
+        if (resp.ok) onOk(); else onFail();
+      }).catch(function () { onFail(); });
+    } else {
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", url, true);
+      xhr.setRequestHeader("Content-Type", "text/plain; charset=utf-8");
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState !== 4) return;
+        if (xhr.status >= 200 && xhr.status < 300) onOk();
+        else onFail();
+      };
+      xhr.onerror = function () { onFail(); };
+      xhr.send(body);
+    }
+  }
+
+  // ---------- M3U parsing ----------
+  // Display name = text after the first comma OUTSIDE quotes on the #EXTINF line.
+  function parseExtinf(line) {
+    var inQuotes = false;
+    var commaIdx = -1;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line.charAt(i);
+      if (ch === '"') inQuotes = !inQuotes;
+      else if (ch === "," && !inQuotes) { commaIdx = i; break; }
+    }
+    var name = commaIdx >= 0 ? line.substring(commaIdx + 1).replace(/^\s+|\s+$/g, "") : "";
+    var logo = null, group = null;
+    var attrRe = /([A-Za-z0-9_-]+)="([^"]*)"/g;
+    var m;
+    while ((m = attrRe.exec(line)) !== null) {
+      if (m[1] === "tvg-logo") logo = m[2];
+      else if (m[1] === "group-title") group = m[2];
+    }
+    return { name: name, logo: logo, group: group };
+  }
+
+  function parseM3u(text) {
+    var songs = [];
+    var lines = text.split(/\r\n|\r|\n/);
+    var pending = null;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].replace(/^\s+|\s+$/g, "");
+      if (!line) continue;
+      if (line.indexOf("#EXTINF:") === 0 || line.indexOf("#EXTINF ") === 0) {
+        pending = parseExtinf(line);
+      } else if (line.charAt(0) === "#") {
+        continue; // other directives (incl. #EXTM3U) are ignored
+      } else {
+        // stream URL: next non-# line after an #EXTINF
+        if (pending) {
+          songs.push({
+            name: pending.name || line,
+            url: line,
+            logo: pending.logo || null,
+            group: pending.group ? pending.group : "未分類"
+          });
+          pending = null;
+        }
+      }
+    }
+    return songs;
+  }
+
+  // Group sections in first-appearance order, playlist order kept within groups.
+  function groupSongs(songs) {
+    var order = [];
+    var byGroup = {};
+    for (var i = 0; i < songs.length; i++) {
+      var g = songs[i].group;
+      if (!byGroup[g]) { byGroup[g] = []; order.push(g); }
+      byGroup[g].push(songs[i]);
+    }
+    return { order: order, byGroup: byGroup };
+  }
+
+  // ---------- Song request ----------
+  function requestSong(song) {
+    var payload = { "type": "request", "pin": pin, "name": song.name, "url": song.url };
+    httpPostText(ntfyUrl, JSON.stringify(payload), function () {
+      showToast("已點：" + song.name, false);
+    }, function () {
+      showToast("傳送失敗，再試一次", true);
+    });
+  }
+
+  // ---------- Rendering ----------
+  var allSongs = [];
+
+  function render(filterText) {
+    songList.innerHTML = "";
+    var filter = (filterText || "").toLowerCase();
+    var visible = [];
+    for (var i = 0; i < allSongs.length; i++) {
+      if (!filter || allSongs[i].name.toLowerCase().indexOf(filter) >= 0) visible.push(allSongs[i]);
+    }
+    var grouped = groupSongs(visible);
+    for (var gi = 0; gi < grouped.order.length; gi++) {
+      var gname = grouped.order[gi];
+      var header = document.createElement("div");
+      header.className = "group-header";
+      header.textContent = gname;
+      songList.appendChild(header);
+
+      var items = grouped.byGroup[gname];
+      for (var si = 0; si < items.length; si++) {
+        (function (song) {
+          var row = document.createElement("div");
+          row.className = "song-row";
+          if (song.logo) {
+            var img = document.createElement("img");
+            img.className = "song-cover";
+            img.src = song.logo;
+            img.alt = "";
+            img.onerror = function () { img.style.display = "none"; };
+            row.appendChild(img);
+          }
+          var nameEl = document.createElement("div");
+          nameEl.className = "song-name";
+          nameEl.textContent = song.name;
+          row.appendChild(nameEl);
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "request-btn";
+          btn.textContent = "點歌";
+          btn.onclick = function () { requestSong(song); };
+          row.appendChild(btn);
+          songList.appendChild(row);
+        })(items[si]);
+      }
+    }
+  }
+
+  searchInput.addEventListener("input", function () { render(searchInput.value); });
+
+  // ---------- Controls ----------
+  var currentMode = "original"; // start in 原唱 mode
+  var modeBtn = document.getElementById("modeBtn");
+
+  function sendControl(action, value, hasValue) {
+    var payload = { "type": "control", "pin": pin, "action": action };
+    if (hasValue) payload["value"] = value;
+    httpPostText(ntfyUrl, JSON.stringify(payload), function () {
+      // controls are fire-and-forget on success; only report failures
+    }, function () {
+      showToast("傳送失敗，再試一次", true);
+    });
+  }
+
+  function bind(id, fn) {
+    document.getElementById(id).onclick = fn;
+  }
+  bind("playBtn", function () { sendControl("play", null, false); });
+  bind("pauseBtn", function () { sendControl("pause", null, false); });
+  bind("nextBtn", function () { sendControl("next", null, false); });
+  bind("volDownBtn", function () { sendControl("volumeDelta", -1, true); });
+  bind("volUpBtn", function () { sendControl("volumeDelta", 1, true); });
+  bind("keyDownBtn", function () { sendControl("keyDelta", -1, true); });
+  bind("keyUpBtn", function () { sendControl("keyDelta", 1, true); });
+  modeBtn.onclick = function () {
+    // Toggle: button label shows the mode it will switch TO.
+    var target = (currentMode === "original") ? "accomp" : "original";
+    sendControl("mode", target, true);
+    currentMode = target;
+    modeBtn.textContent = (currentMode === "original") ? "伴唱" : "原唱";
+  };
+
+  // ---------- Load playlist ----------
+  function showLoadFailure() {
+    statusBox.innerHTML = "";
+    var msg = document.createElement("div");
+    msg.textContent = "載入歌單失敗，檢查網絡後重新整理";
+    statusBox.appendChild(msg);
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "big-btn";
+    btn.textContent = "重新整理";
+    btn.onclick = function () { window.location.reload(); };
+    statusBox.appendChild(btn);
+    statusBox.className = "message";
+  }
+
+  statusBox.textContent = "載入歌單中…";
+  statusBox.className = "message";
+
+  httpGetText(listUrl, function (text) {
+    allSongs = parseM3u(text);
+    if (allSongs.length === 0) {
+      statusBox.textContent = "歌單未有歌";
+      statusBox.className = "message";
+      songList.innerHTML = "";
+      return;
+    }
+    statusBox.className = "message hidden";
+    render("");
+  }, function () {
+    showLoadFailure();
+  });
+})();
+</script>
+</body>
+</html>
